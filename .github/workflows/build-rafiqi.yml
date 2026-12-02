@@ -96,7 +96,42 @@ jobs:
             exit 1
           fi
 
-          echo "Android compile SDK set to 37; lint tasks disabled for all modules."
+          # Supply the optional ML Kit script artifacts referenced by the Flutter OCR plugin.
+          # This prevents R8 from failing on absent Chinese/Devanagari/Japanese/Korean classes.
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          p = next((x for x in candidates if x.exists()), None)
+          if p is None:
+              raise SystemExit("Android app Gradle file not found")
+          s = p.read_text()
+          marker = "// RAFIQI: ML Kit optional OCR script dependencies"
+          if marker not in s:
+              if p.suffix == ".kts":
+                  block = '''
+          // RAFIQI: ML Kit optional OCR script dependencies
+          dependencies {
+              implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+              implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+              implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+              implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+          }
+          '''
+              else:
+                  block = '''
+          // RAFIQI: ML Kit optional OCR script dependencies
+          dependencies {
+              implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+              implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
+              implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
+              implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
+          }
+          '''
+              p.write_text(s.rstrip() + "\\n" + block)
+          print("ML Kit optional script dependencies configured.")
+          PY
+
+          echo "Android compile SDK set to 37; lint disabled; ML Kit OCR dependencies configured."
 
       - name: Install dependencies
         working-directory: app
