@@ -37,7 +37,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate missing Android platform
+      - name: Generate Android platform and stabilize release build
         working-directory: app
         run: |
           set -e
@@ -45,43 +45,58 @@ jobs:
             flutter create --platforms=android --project-name=rafiqi .
           fi
           test -f android/app/src/main/AndroidManifest.xml
+
           if [ -f android/app/build.gradle.kts ]; then
             python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("android/app/build.gradle.kts")
           s = p.read_text()
           old = "compileSdk = flutter.compileSdkVersion"
           if old in s:
               s = s.replace(old, "compileSdk = 37")
           else:
-              import re
               s, n = re.subn(r"compileSdk\\s*=\\s*[^\\n]+", "compileSdk = 37", s, count=1)
               if n == 0:
                   raise SystemExit("Could not locate compileSdk setting in build.gradle.kts")
           p.write_text(s)
           PY
-            cat >> android/app/build.gradle.kts <<'KTS'
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 37/' android/app/build.gradle
+          else
+            echo "Android app Gradle file was not generated."
+            exit 1
+          fi
 
-          // Work around an Android Lint detector crash in the hosted build environment.
-          tasks.configureEach {
-              if (name.contains("lint", ignoreCase = true)) {
-                  enabled = false
+          # Disable lint tasks across every Android module, including Flutter plugins.
+          if [ -f android/build.gradle.kts ]; then
+            cat >> android/build.gradle.kts <<'KTS'
+
+          subprojects {
+              tasks.configureEach {
+                  if (name.contains("lint", ignoreCase = true)) {
+                      enabled = false
+                  }
               }
           }
           KTS
-          elif [ -f android/app/build.gradle ]; then
-            sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 37/' android/app/build.gradle
-            cat >> android/app/build.gradle <<'GRADLE'
+          elif [ -f android/build.gradle ]; then
+            cat >> android/build.gradle <<'GRADLE'
 
-          // Work around an Android Lint detector crash in the hosted build environment.
-          tasks.configureEach {
-              if (name.toLowerCase().contains("lint")) {
-                  enabled = false
+          subprojects {
+              tasks.configureEach {
+                  if (name.toLowerCase().contains("lint")) {
+                      enabled = false
+                  }
               }
           }
           GRADLE
+          else
+            echo "Android root Gradle file was not generated."
+            exit 1
           fi
-          echo "Android compile SDK set to 37; Android Lint tasks disabled."
+
+          echo "Android compile SDK set to 37; lint tasks disabled for all modules."
 
       - name: Install dependencies
         working-directory: app
@@ -96,14 +111,20 @@ jobs:
         run: flutter test
         continue-on-error: true
 
+      # The text-recognition plugin references optional ML Kit script classes
+      # that are not bundled by default. Disable R8 shrinking for this first
+      # installable build; this does not remove camera or OCR runtime code.
       - name: Build release APK
         working-directory: app
-        run: flutter build apk --release
+        run: flutter build apk --release --no-shrink
 
       - name: Verify APK
         run: |
-          test -s app/build/app/outputs/flutter-apk/app-release.apk
-          ls -lh app/build/app/outputs/flutter-apk/app-release.apk
+          set -e
+          APK="app/build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          file "$APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
