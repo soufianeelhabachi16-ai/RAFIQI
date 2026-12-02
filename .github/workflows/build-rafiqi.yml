@@ -60,10 +60,28 @@ jobs:
                   raise SystemExit("Could not locate compileSdk setting in build.gradle.kts")
           p.write_text(s)
           PY
+            cat >> android/app/build.gradle.kts <<'KTS'
+
+          // Work around an Android Lint detector crash in the hosted build environment.
+          tasks.configureEach {
+              if (name.contains("lint", ignoreCase = true)) {
+                  enabled = false
+              }
+          }
+          KTS
           elif [ -f android/app/build.gradle ]; then
             sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 37/' android/app/build.gradle
+            cat >> android/app/build.gradle <<'GRADLE'
+
+          // Work around an Android Lint detector crash in the hosted build environment.
+          tasks.configureEach {
+              if (name.toLowerCase().contains("lint")) {
+                  enabled = false
+              }
+          }
+          GRADLE
           fi
-          echo "Android compile SDK set to 37."
+          echo "Android compile SDK set to 37; Android Lint tasks disabled."
 
       - name: Install dependencies
         working-directory: app
