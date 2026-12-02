@@ -127,7 +127,7 @@ jobs:
               implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
           }
           '''
-              p.write_text(s.rstrip() + "\\n" + block)
+              p.write_text(s.rstrip() + "\n" + block)
           print("ML Kit optional script dependencies configured.")
           PY
 
