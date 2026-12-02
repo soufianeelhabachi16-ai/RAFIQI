@@ -15,38 +15,58 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
       - name: Prepare project
         run: |
-          if [ ! -f RAFIQI_GitHub_Ready.zip ]; then
-            echo "Missing RAFIQI_GitHub_Ready.zip in repository root."
-            exit 1
-          fi
+          set -e
+          test -f RAFIQI_GitHub_Ready.zip
           mkdir -p app
-          unzip -q RAFIQI_GitHub_Ready.zip -d app
+          unzip -q -o RAFIQI_GitHub_Ready.zip -d app
           test -f app/pubspec.yaml
+          echo "Flutter source archive extracted successfully."
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
+      - name: Generate missing Android platform
+        working-directory: app
+        run: |
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            flutter create --platforms=android --project-name=rafiqi .
+          fi
+          test -f android/app/src/main/AndroidManifest.xml
+
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
+
       - name: Analyze
         working-directory: app
         run: flutter analyze --no-fatal-infos
-      - name: Run tests (non-blocking while widget test is corrected)
+
+      - name: Run tests
         working-directory: app
         run: flutter test
         continue-on-error: true
+
       - name: Build release APK
         working-directory: app
         run: flutter build apk --release
+
+      - name: Verify APK
+        run: |
+          test -s app/build/app/outputs/flutter-apk/app-release.apk
+          ls -lh app/build/app/outputs/flutter-apk/app-release.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
