@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - 'RAFIQI_GitHub_Ready.zip'
-      - 'rafiqi-live-avatar/**'
+      - 'rafiqi-open-source-avatar/**'
       - '.github/workflows/build-rafiqi.yml'
 
 permissions:
@@ -26,14 +26,14 @@ jobs:
           test -f app/pubspec.yaml
           echo "Flutter source archive extracted successfully."
 
-      - name: Apply live-avatar implementation
+      - name: Apply open-source Mynah avatar implementation
         run: |
           set -e
-          test -d rafiqi-live-avatar/overrides
-          cp -R rafiqi-live-avatar/overrides/. app/
+          test -d rafiqi-open-source-avatar/overrides
+          cp -R rafiqi-open-source-avatar/overrides/. app/
           test -f app/lib/screens/avatar_screen.dart
           test -f app/server/server.js
-          echo "LiveAvatar implementation copied over the base source."
+          echo "Open-source Mynah integration copied over the base source."
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -55,6 +55,25 @@ jobs:
             flutter create --platforms=android --project-name=rafiqi .
           fi
           test -f android/app/src/main/AndroidManifest.xml
+
+          # Runtime permissions used by the native camera and WebRTC microphone.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.CAMERA" />',
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+          ]
+          marker = '<application'
+          if marker not in s:
+              raise SystemExit("Android manifest has no application element")
+          for permission in permissions:
+              if permission not in s:
+                  s = s.replace(marker, permission + "\\n    " + marker, 1)
+          p.write_text(s)
+          PY
 
           if [ -f android/app/build.gradle.kts ]; then
             python3 - <<'PY'

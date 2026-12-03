@@ -205,7 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 18),
               const Text(
-                'تحتاج جلسة الأفاتار إلى خادم آمن وحساب LiveAvatar ومفتاح Realtime مضبوطين قبل تشغيلها. لا تُضمّن مفاتيح الخدمة داخل التطبيق.',
+                'تحتاج المحادثة البشرية الحية إلى رابط قناة على خادم Mynah مفتوح المصدر. احفظ الرابط من إعدادات الأفاتار، ولا تضع مفاتيح الخادم داخل التطبيق.',
                 style: TextStyle(fontSize: 13, color: Colors.black54, height: 1.5),
               ),
             ],
