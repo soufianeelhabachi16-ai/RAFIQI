@@ -71,7 +71,7 @@ jobs:
               raise SystemExit("Android manifest has no application element")
           for permission in permissions:
               if permission not in s:
-                  s = s.replace(marker, permission + "\\n    " + marker, 1)
+                  s = s.replace(marker, permission + "\n    " + marker, 1)
           p.write_text(s)
           PY
 
