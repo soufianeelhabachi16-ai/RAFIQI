@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="color-scheme" content="dark">
+<title>رفيقي | الأفاتار البشري</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b2536;color:#fff}
+body{display:flex;flex-direction:column;min-height:100%;padding:12px;gap:10px}
+header{font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:space-between}
+#state{font-size:13px;color:#c6e5dc;font-weight:500}
+#avatar{width:100%;height:340px;min-height:220px;background:linear-gradient(145deg,#173f57,#087a68);border-radius:20px;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center}
+#avatar video{width:100%;height:100%;object-fit:contain}
+#placeholder{position:absolute;text-align:center;color:#e4f5f1;padding:20px;pointer-events:none}
+#actions{display:flex;flex-direction:column;gap:8px}
+button{border:0;border-radius:13px;padding:14px 16px;font-size:17px;font-weight:800;background:#087a68;color:white;min-height:50px}
+button.secondary{background:#18536a}
+button:disabled{opacity:.5}
+#caption{min-height:42px;font-size:15px;line-height:1.55;color:#e5f5f0;padding:4px}
+#composer{display:flex;gap:8px}
+input{min-width:0;flex:1;border-radius:12px;border:1px solid #507183;background:#102f40;color:#fff;padding:12px;font-size:16px}
+input::placeholder{color:#bad0d7}
+#send{min-width:74px;padding:10px}
+.small{font-size:12px;color:#bfd3d9;line-height:1.5}
+</style>
+</head>
+<body>
+<header><span>رفيقي البشري</span><span id="state">غير متصل</span></header>
+<div id="avatar">
+  <div id="placeholder">سيظهر وجه رفيقي هنا بعد بدء الاتصال</div>
+</div>
+<div id="actions">
+  <button id="start">ابدأ المحادثة مع رفيقي</button>
+</div>
+<div id="caption" aria-live="polite">يمكنك التحدث معه بعد السماح باستخدام الميكروفون.</div>
+<div id="composer">
+  <input id="message" type="text" autocomplete="off" placeholder="اكتب رسالة إلى رفيقي">
+  <button id="send" class="secondary">إرسال</button>
+</div>
+<div class="small">الصوت والفيديو الحيّان يمران عبر خادم رفيقي الخاص. لا تشارك رابط القناة الخاصة مع الآخرين.</div>
+<script>
+(function(){
+  let client=null;
+  let busy=false;
+  const $=id=>document.getElementById(id);
+  function bridge(type,message){
+    try{
+      if(window.RafiqiBridge) window.RafiqiBridge.postMessage(JSON.stringify({type:type,message:message||''}));
+    }catch(e){}
+  }
+  function status(text){$('state').textContent=text;}
+  function caption(text){$('caption').textContent=text||'';}
+
+  window.initRafiqi=function(config){
+    if(!config || !config.endpoint || !config.slug){
+      status('إعداد ناقص'); caption('رابط القناة غير مكتمل.'); return;
+    }
+    const script=document.createElement('script');
+    script.src=config.endpoint.replace(/\/+$/,'')+'/sdk/mynah.min.js';
+    script.onload=function(){
+      try{
+        client=new window.Mynah({
+          endpoint:config.endpoint.replace(/\/+$/,''),
+          slug:config.slug,
+          token:config.token||'',
+          mic:true,
+          chroma:false
+        });
+        client.mount('#avatar');
+        $('placeholder').style.display='none';
+        client.on('connected',function(e){
+          status('متصل');
+          caption('رفيقي يستمع إليك الآن. تحدث معه بصوت واضح.');
+          $('start').textContent='متصل برفيقي';
+          $('start').disabled=true;
+          bridge('connected','');
+        });
+        client.on('disconnected',function(){
+          status('غير متصل');
+          $('start').disabled=false;
+          $('start').textContent='إعادة الاتصال';
+          bridge('disconnected','');
+        });
+        client.on('subtitle',function(e){
+          if(e.start) caption('');
+          else if(e.text){caption(e.text);bridge('subtitle',e.text);}
+        });
+        client.on('user',function(e){
+          if(e.text){caption('سمعت: '+e.text);bridge('user',e.text);}
+        });
+        client.on('error',function(e){
+          const msg=e.message||e.title||'تعذر بدء المحادثة';
+          status('تعذر الاتصال'); caption(msg); bridge('error',msg);
+          $('start').disabled=false;
+        });
+      }catch(e){
+        status('خطأ في المحرك'); caption(String(e)); bridge('error',String(e));
+      }
+    };
+    script.onerror=function(){
+      status('الخادم غير متاح');
+      caption('لم أتمكن من تحميل محرك Mynah. تحقق من عنوان الخادم واتصاله الآمن.');
+      bridge('error','تعذر تحميل Mynah SDK');
+    };
+    document.head.appendChild(script);
+  };
+
+  window.RafiqiAvatar={
+    ask:function(text){
+      if(!client) return Promise.reject(new Error('Avatar not initialized'));
+      return client.ask(String(text||''));
+    },
+    say:function(text){
+      if(!client) return Promise.reject(new Error('Avatar not initialized'));
+      return client.say(String(text||''));
+    },
+    mic:function(enabled){return client ? client.mic(!!enabled) : false;},
+    disconnect:function(){
+      if(client){client.disconnect();client=null;}
+      status('غير متصل'); $('start').disabled=false; $('start').textContent='ابدأ المحادثة مع رفيقي';
+    }
+  };
+
+  $('start').addEventListener('click',async function(){
+    if(!client || busy) return;
+    busy=true; $('start').disabled=true; status('جارٍ الاتصال...');
+    caption('اسمح للميكروفون عند ظهور الطلب.');
+    try{await client.connect();}
+    catch(e){
+      status('تعذر الاتصال'); caption(e.message||'تحقق من خادم رفيقي ورابط القناة.');
+      bridge('error',e.message||'connection failed');
+      $('start').disabled=false;
+    }finally{busy=false;}
+  });
+
+  function sendText(){
+    const value=$('message').value.trim();
+    if(!value || !client) return;
+    client.ask(value).catch(function(e){caption('تعذر إرسال الرسالة.');bridge('error',e.message||'send failed');});
+    $('message').value='';
+  }
+  $('send').addEventListener('click',sendText);
+  $('message').addEventListener('keydown',function(e){if(e.key==='Enter')sendText();});
+})();
+</script>
+</body>
+</html>

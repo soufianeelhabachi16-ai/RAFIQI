@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'RAFIQI_GitHub_Ready.zip'
+      - 'rafiqi-open-source-avatar/**'
       - '.github/workflows/build-rafiqi.yml'
 
 permissions:
@@ -25,6 +26,15 @@ jobs:
           test -f app/pubspec.yaml
           echo "Flutter source archive extracted successfully."
 
+      - name: Apply open-source Mynah avatar implementation
+        run: |
+          set -e
+          test -d rafiqi-open-source-avatar/overrides
+          cp -R rafiqi-open-source-avatar/overrides/. app/
+          test -f app/lib/screens/avatar_screen.dart
+          test -f app/server/server.js
+          echo "Open-source Mynah integration copied over the base source."
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -45,6 +55,25 @@ jobs:
             flutter create --platforms=android --project-name=rafiqi .
           fi
           test -f android/app/src/main/AndroidManifest.xml
+
+          # Runtime permissions used by the native camera and WebRTC microphone.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.CAMERA" />',
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+          ]
+          marker = '<application'
+          if marker not in s:
+              raise SystemExit("Android manifest has no application element")
+          for permission in permissions:
+              if permission not in s:
+                  s = s.replace(marker, permission + "\n    " + marker, 1)
+          p.write_text(s)
+          PY
 
           if [ -f android/app/build.gradle.kts ]; then
             python3 - <<'PY'
@@ -133,6 +162,10 @@ jobs:
 
           echo "Android compile SDK set to 37; lint disabled; ML Kit OCR dependencies configured."
 
+      - name: Validate backend JavaScript
+        working-directory: app/server
+        run: node --check server.js
+
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
@@ -151,7 +184,9 @@ jobs:
       # installable build; this does not remove camera or OCR runtime code.
       - name: Build release APK
         working-directory: app
-        run: flutter build apk --release --no-shrink
+        env:
+          RAFIQI_API_BASE_URL: ${{ secrets.RAFIQI_API_BASE_URL }}
+        run: flutter build apk --release --no-shrink --dart-define=RAFIQI_API_BASE_URL="$RAFIQI_API_BASE_URL"
 
       - name: Verify APK
         run: |
