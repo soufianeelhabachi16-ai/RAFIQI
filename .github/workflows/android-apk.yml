@@ -51,6 +51,21 @@ jobs:
           echo "SOURCE_DIR=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
           echo "Flutter project found at $(dirname "$PUBSPEC")"
 
+      - name: Fix widget test scrolling for the settings action
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          test_file = Path(os.environ["SOURCE_DIR"]) / "test/widget_test.dart"
+          if test_file.exists():
+              content = test_file.read_text()
+              target = "    expect(find.text('اختيار اللغة والصوت'), findsOneWidget);"
+              replacement = "    await tester.scrollUntilVisible(find.text('اختيار اللغة والصوت'), 200);\n" + target
+              if target in content and "scrollUntilVisible" not in content:
+                  test_file.write_text(content.replace(target, replacement))
+          PY
+
       - name: Generate Android platform files and required permissions
         shell: bash
         run: |
