@@ -66,6 +66,22 @@ jobs:
                   test_file.write_text(content.replace(target, replacement))
           PY
 
+      - name: Install Android SDK Platform 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager was not found."
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37"
+
       - name: Generate Android platform files and required permissions
         shell: bash
         run: |
@@ -91,7 +107,10 @@ jobs:
           gradle = Path('android/app/build.gradle.kts')
           if gradle.exists():
               text = gradle.read_text()
+              text = text.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 37')
               text = text.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+              if 'compileSdk = 37' not in text:
+                  raise SystemExit('Could not set Android compileSdk to 37 in build.gradle.kts')
               gradle.write_text(text)
           PY
 
