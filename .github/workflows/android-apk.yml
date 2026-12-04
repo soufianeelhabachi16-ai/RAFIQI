@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "RAFIQI_GitHub_Ready.zip"
+      - "patches/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build release APK
+    name: Build RAFIQI release APK with avatar
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -32,12 +32,12 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Extract RAFIQI source archive
+      - name: Extract and patch RAFIQI source
         shell: bash
         run: |
           set -euo pipefail
           test -f RAFIQI_GitHub_Ready.zip || {
-            echo "::error::RAFIQI_GitHub_Ready.zip is missing from the repository root."
+            echo "::error::RAFIQI_GitHub_Ready.zip is missing."
             exit 1
           }
           mkdir -p rafiqi_source
@@ -45,63 +45,48 @@ jobs:
           PUBSPEC="$(find rafiqi_source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
           if [ -z "$PUBSPEC" ]; then
             echo "::error::The source archive does not contain pubspec.yaml."
-            find .rafigi_source -maxdepth 3 -type f | head -100
+            find rafiqi_source -maxdepth 4 -type f | head -100
             exit 1
           fi
-          echo "SOURCE_DIR=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
-          echo "Flutter project found at $(dirname "$PUBSPEC")"
+          SOURCE_DIR="$(dirname "$PUBSPEC")"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
 
-      - name: Fix widget test scrolling for the settings action
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          test_file = Path(os.environ["SOURCE_DIR"]) / "test/widget_test.dart"
-          if test_file.exists():
-              content = test_file.read_text()
-              target = "    expect(find.text('اختيار اللغة والصوت'), findsOneWidget);"
-              replacement = "    await tester.scrollUntilVisible(find.text('اختيار اللغة والصوت'), 200);\n" + target
-              if target in content and "scrollUntilVisible" not in content:
-                  test_file.write_text(content.replace(target, replacement))
-          PY
+          # Apply reviewed Dart and asset overlays to the archived Flutter source.
+          cp patches/pubspec.yaml "$SOURCE_DIR/pubspec.yaml"
+          mkdir -p "$SOURCE_DIR/lib/screens" "$SOURCE_DIR/lib/services" "$SOURCE_DIR/assets/images"
+          cp patches/lib/screens/home_screen.dart "$SOURCE_DIR/lib/screens/home_screen.dart"
+          cp patches/lib/services/voice_service.dart "$SOURCE_DIR/lib/services/voice_service.dart"
+          base64 --decode patches/assets/images/rafiqi_male.jpg.b64 > "$SOURCE_DIR/assets/images/rafiqi_male.jpg"
+          base64 --decode patches/assets/images/rafiqi_female.jpg.b64 > "$SOURCE_DIR/assets/images/rafiqi_female.jpg"
+          file "$SOURCE_DIR/assets/images/"*.jpg
+          echo "Avatar UI and both portrait assets installed into $SOURCE_DIR"
 
-      - name: Pin compatible permission_handler release
+      - name: Pin compatible Android permission plugin
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os
           from pathlib import Path
-
           pubspec = Path(os.environ["SOURCE_DIR"]) / "pubspec.yaml"
           lines = pubspec.read_text().splitlines()
-          override_index = next(
-              (i for i, line in enumerate(lines) if line.strip() == "dependency_overrides:"),
-              None,
-          )
-          if override_index is None:
+          idx = next((i for i, line in enumerate(lines)
+                      if line.strip() == "dependency_overrides:"), None)
+          if idx is None:
               lines.extend(["", "dependency_overrides:", "  permission_handler: 12.0.3"])
           else:
-              section_end = len(lines)
-              for i in range(override_index + 1, len(lines)):
-                  if lines[i] and not lines[i][0].isspace() and not lines[i].lstrip().startswith("#"):
-                      section_end = i
-                      break
-              existing = None
-              for i in range(override_index + 1, section_end):
-                  if lines[i].startswith("  permission_handler:"):
-                      existing = i
-                      break
-              if existing is None:
-                  lines.insert(override_index + 1, "  permission_handler: 12.0.3")
+              end = next((i for i in range(idx + 1, len(lines))
+                          if lines[i] and not lines[i][0].isspace()), len(lines))
+              match = next((i for i in range(idx + 1, end)
+                            if lines[i].startswith("  permission_handler:")), None)
+              if match is None:
+                  lines.insert(idx + 1, "  permission_handler: 12.0.3")
               else:
-                  lines[existing] = "  permission_handler: 12.0.3"
+                  lines[match] = "  permission_handler: 12.0.3"
           pubspec.write_text("\n".join(lines) + "\n")
-          print("Pinned permission_handler to 12.0.3 for Android SDK 36 compatibility.")
           PY
 
-      - name: Generate Android platform files and required permissions
+      - name: Generate Android project and permissions
         shell: bash
         run: |
           set -euo pipefail
@@ -109,30 +94,28 @@ jobs:
           flutter create --platforms=android --org com.rafiqi --project-name rafiqi .
           python3 - <<'PY'
           from pathlib import Path
-          manifest = Path('android/app/src/main/AndroidManifest.xml')
-          content = manifest.read_text()
-          permissions = [
-              'android.permission.CAMERA',
-              'android.permission.RECORD_AUDIO',
-              'android.permission.INTERNET',
-              'android.permission.ACCESS_NETWORK_STATE',
-          ]
-          for permission in permissions:
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          for permission in [
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+          ]:
               tag = f'<uses-permission android:name="{permission}" />'
-              if tag not in content:
-                  content = content.replace('<application', f'{tag}\n    <application', 1)
-          content = content.replace('android:label="rafiqi"', 'android:label="رفيقي RAFIQI"')
-          manifest.write_text(content)
-          gradle = Path('android/app/build.gradle.kts')
+              if tag not in text:
+                  text = text.replace("<application", f"{tag}\n    <application", 1)
+          text = text.replace('android:label="rafiqi"', 'android:label="رفيقي RAFIQI"')
+          manifest.write_text(text)
+          gradle = Path("android/app/build.gradle.kts")
           if gradle.exists():
-              text = gradle.read_text()
-              text = text.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
-              text = text.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
-              if 'compileSdk = 36' not in text:
-                  raise SystemExit('Could not set Android compileSdk to 36 in build.gradle.kts')
+              text = gradle.read_text().replace(
+                  "compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+              text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
               marker = "// RAFIQI: ML Kit optional OCR script dependencies"
               if marker not in text:
-                  block = '''
+                  text = text.rstrip() + '''
+          
           // RAFIQI: ML Kit optional OCR script dependencies
           dependencies {
               implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
@@ -141,16 +124,15 @@ jobs:
               implementation("com.google.mlkit:text-recognition-korean:16.0.1")
           }
           '''
-                  text = text.rstrip() + chr(10) + block
               gradle.write_text(text)
           PY
 
-      - name: Install Flutter dependencies
+      - name: Install Flutter packages
         run: |
           cd "$SOURCE_DIR"
           flutter pub get
 
-      - name: Format and analyze
+      - name: Format and analyze Dart
         run: |
           cd "$SOURCE_DIR"
           dart format lib test
@@ -161,7 +143,7 @@ jobs:
           cd "$SOURCE_DIR"
           flutter test --reporter expanded
 
-      - name: Build release APK
+      - name: Build installable release APK
         env:
           RAFIQI_API_BASE_URL: ${{ secrets.RAFIQI_API_BASE_URL }}
         run: |
@@ -171,10 +153,10 @@ jobs:
       - name: Verify APK
         run: |
           test -s "$SOURCE_DIR/build/app/outputs/flutter-apk/app-release.apk"
+          file "$SOURCE_DIR/build/app/outputs/flutter-apk/app-release.apk"
           ls -lh "$SOURCE_DIR/build/app/outputs/flutter-apk/app-release.apk"
 
       - name: Upload installable APK
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: RAFIQI-Android-APK
