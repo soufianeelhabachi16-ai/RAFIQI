@@ -1,7 +1,8 @@
 name: Inspect RAFIQI source archive
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
 
 jobs:
   inspect:
