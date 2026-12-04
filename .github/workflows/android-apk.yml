@@ -25,7 +25,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
 
       - name: Set up Flutter stable
         uses: subosito/flutter-action@v2
@@ -41,9 +40,9 @@ jobs:
             echo "::error::RAFIQI_GitHub_Ready.zip is missing from the repository root."
             exit 1
           }
-          mkdir -p .rafigi_source
-          unzip -oq RAFIQI_GitHub_Ready.zip -d .rafigi_source
-          PUBSPEC="$(find .rafigi_source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
+          mkdir -p rafiqi_source
+          unzip -oq RAFIQI_GitHub_Ready.zip -d rafiqi_source
+          PUBSPEC="$(find rafiqi_source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
           if [ -z "$PUBSPEC" ]; then
             echo "::error::The source archive does not contain pubspec.yaml."
             find .rafigi_source -maxdepth 3 -type f | head -100
@@ -114,6 +113,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RAFIQI-Android-APK
-          path: .rafigi_source/**/build/app/outputs/flutter-apk/app-release.apk
+          path: rafiqi_source/**/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
