@@ -20,13 +20,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+          cache: gradle
 
-      - name: Set up Flutter
+      - name: Set up Flutter stable
         uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -35,6 +36,7 @@ jobs:
       - name: Extract RAFIQI source archive
         shell: bash
         run: |
+          set -euo pipefail
           test -f RAFIQI_GitHub_Ready.zip || {
             echo "::error::RAFIQI_GitHub_Ready.zip is missing from the repository root."
             exit 1
@@ -43,32 +45,71 @@ jobs:
           unzip -oq RAFIQI_GitHub_Ready.zip -d .rafigi_source
           PUBSPEC="$(find .rafigi_source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
           if [ -z "$PUBSPEC" ]; then
-            echo "::error::The archive does not contain pubspec.yaml. The source archive is not a Flutter project."
+            echo "::error::The source archive does not contain pubspec.yaml."
             find .rafigi_source -maxdepth 3 -type f | head -100
             exit 1
           fi
           echo "SOURCE_DIR=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
           echo "Flutter project found at $(dirname "$PUBSPEC")"
 
-      - name: Restore Android platform files if absent
+      - name: Generate Android platform files and required permissions
         shell: bash
         run: |
+          set -euo pipefail
           cd "$SOURCE_DIR"
-          if [ ! -d android ]; then
-            flutter create --platforms=android .
-          fi
+          flutter create --platforms=android --org com.rafiqi --project-name rafiqi .
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          content = manifest.read_text()
+          permissions = [
+              'android.permission.CAMERA',
+              'android.permission.RECORD_AUDIO',
+              'android.permission.INTERNET',
+              'android.permission.ACCESS_NETWORK_STATE',
+          ]
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}" />'
+              if tag not in content:
+                  content = content.replace('<application', f'{tag}\n    <application', 1)
+          content = content.replace('android:label="rafiqi"', 'android:label="رفيقي RAFIQI"')
+          manifest.write_text(content)
+          gradle = Path('android/app/build.gradle.kts')
+          if gradle.exists():
+              text = gradle.read_text()
+              text = text.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+              gradle.write_text(text)
+          PY
 
       - name: Install Flutter dependencies
         run: |
           cd "$SOURCE_DIR"
           flutter pub get
 
-      - name: Build release APK
+      - name: Format and analyze
         run: |
           cd "$SOURCE_DIR"
-          flutter build apk --release
+          dart format lib test
+          flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Upload APK artifact
+      - name: Run widget tests
+        run: |
+          cd "$SOURCE_DIR"
+          flutter test --reporter expanded
+
+      - name: Build release APK
+        env:
+          RAFIQI_API_BASE_URL: ${{ secrets.RAFIQI_API_BASE_URL }}
+        run: |
+          cd "$SOURCE_DIR"
+          flutter build apk --release --dart-define=RAFIQI_API_BASE_URL="$RAFIQI_API_BASE_URL"
+
+      - name: Verify APK
+        run: |
+          test -s "$SOURCE_DIR/build/app/outputs/flutter-apk/app-release.apk"
+          ls -lh "$SOURCE_DIR/build/app/outputs/flutter-apk/app-release.apk"
+
+      - name: Upload installable APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
