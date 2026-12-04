@@ -129,7 +129,19 @@ jobs:
               text = text.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
               text = text.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
               if 'compileSdk = 36' not in text:
-                  raise SystemExit('Could not set Android compileSdk to 37 in build.gradle.kts')
+                  raise SystemExit('Could not set Android compileSdk to 36 in build.gradle.kts')
+              marker = "// RAFIQI: ML Kit optional OCR script dependencies"
+              if marker not in text:
+                  block = '''
+          // RAFIQI: ML Kit optional OCR script dependencies
+          dependencies {
+              implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+              implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+              implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+              implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+          }
+          '''
+                  text = text.rstrip() + "\\n" + block
               gradle.write_text(text)
           PY
 
@@ -154,7 +166,7 @@ jobs:
           RAFIQI_API_BASE_URL: ${{ secrets.RAFIQI_API_BASE_URL }}
         run: |
           cd "$SOURCE_DIR"
-          flutter build apk --release --dart-define=RAFIQI_API_BASE_URL="$RAFIQI_API_BASE_URL"
+          flutter build apk --release --no-shrink --dart-define=RAFIQI_API_BASE_URL="$RAFIQI_API_BASE_URL"
 
       - name: Verify APK
         run: |
