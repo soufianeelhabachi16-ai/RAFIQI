@@ -141,7 +141,7 @@ jobs:
               implementation("com.google.mlkit:text-recognition-korean:16.0.1")
           }
           '''
-                  text = text.rstrip() + "\\n" + block
+                  text = text.rstrip() + chr(10) + block
               gradle.write_text(text)
           PY
 
