@@ -1,0 +1,30 @@
+name: Inspect RAFIQI source archive
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Extract and inspect Flutter source
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /tmp/rafiqi-source
+          unzip -q RAFIQI_GitHub_Ready.zip -d /tmp/rafiqi-source
+          echo "=== SOURCE FILES ==="
+          find /tmp/rafiqi-source -type f | sort | head -250
+          echo "=== AVATAR / CAMERA / SPEECH REFERENCES ==="
+          grep -RniE "avatar|lip.?sync|camera|speech|tts|text.?to.?speech|face|emotion|flutter_tts|speech_to_text" /tmp/rafiqi-source --include='*.dart' --include='pubspec.yaml' --include='*.json' | head -300 || true
+          echo "=== PUBSPEC FILES ==="
+          find /tmp/rafiqi-source -name pubspec.yaml -print
+      - name: Upload extracted source for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAFIQI-source-inspection
+          path: /tmp/rafiqi-source/
+          if-no-files-found: error
+          retention-days: 2
