@@ -66,21 +66,41 @@ jobs:
                   test_file.write_text(content.replace(target, replacement))
           PY
 
-      - name: Install Android SDK Platform 37
+      - name: Pin compatible permission_handler release
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          fi
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "::error::Android sdkmanager was not found."
-            exit 1
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-37"
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          pubspec = Path(os.environ["SOURCE_DIR"]) / "pubspec.yaml"
+          lines = pubspec.read_text().splitlines()
+          override_index = next(
+              (i for i, line in enumerate(lines) if line.strip() == "dependency_overrides:"),
+              None,
+          )
+          if override_index is None:
+              lines.extend(["", "dependency_overrides:", "  permission_handler: 12.0.3"])
+          else:
+              section_end = len(lines)
+              for i in range(override_index + 1, len(lines)):
+                  if lines[i] and not lines[i][0].isspace() and not lines[i].lstrip().startswith("#"):
+                      section_end = i
+                      break
+              existing = next(
+                  (i for i in range(override_index + 1, section_end)
+                   if re.match(r"^\\s{2}permission_handler\\s*:", lines[i])),
+                  None,
+              )
+              if existing is None:
+                  lines.insert(override_index + 1, "  permission_handler: 12.0.3")
+              else:
+                  lines[existing] = "  permission_handler: 12.0.3"
+          pubspec.write_text("\\n".join(lines) + "\\n")
+          print("Pinned permission_handler to 12.0.3 for Android SDK 36 compatibility.")
+          PY
 
       - name: Generate Android platform files and required permissions
         shell: bash
@@ -107,9 +127,9 @@ jobs:
           gradle = Path('android/app/build.gradle.kts')
           if gradle.exists():
               text = gradle.read_text()
-              text = text.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 37')
+              text = text.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
               text = text.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
-              if 'compileSdk = 37' not in text:
+              if 'compileSdk = 36' not in text:
                   raise SystemExit('Could not set Android compileSdk to 37 in build.gradle.kts')
               gradle.write_text(text)
           PY
