@@ -1,0 +1,78 @@
+name: Build RAFIQI Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "RAFIQI_GitHub_Ready.zip"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Extract RAFIQI source archive
+        shell: bash
+        run: |
+          test -f RAFIQI_GitHub_Ready.zip || {
+            echo "::error::RAFIQI_GitHub_Ready.zip is missing from the repository root."
+            exit 1
+          }
+          mkdir -p .rafigi_source
+          unzip -oq RAFIQI_GitHub_Ready.zip -d .rafigi_source
+          PUBSPEC="$(find .rafigi_source -name pubspec.yaml -not -path '*/.dart_tool/*' -print -quit)"
+          if [ -z "$PUBSPEC" ]; then
+            echo "::error::The archive does not contain pubspec.yaml. The source archive is not a Flutter project."
+            find .rafigi_source -maxdepth 3 -type f | head -100
+            exit 1
+          fi
+          echo "SOURCE_DIR=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
+          echo "Flutter project found at $(dirname "$PUBSPEC")"
+
+      - name: Restore Android platform files if absent
+        shell: bash
+        run: |
+          cd "$SOURCE_DIR"
+          if [ ! -d android ]; then
+            flutter create --platforms=android .
+          fi
+
+      - name: Install Flutter dependencies
+        run: |
+          cd "$SOURCE_DIR"
+          flutter pub get
+
+      - name: Build release APK
+        run: |
+          cd "$SOURCE_DIR"
+          flutter build apk --release
+
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAFIQI-Android-APK
+          path: .rafigi_source/**/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
